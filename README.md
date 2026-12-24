@@ -1,5 +1,7 @@
 # Hyperbolic plane viewer
 
+<img width="1276" height="1264" alt="image" src="https://github.com/user-attachments/assets/9c5f13ad-4c40-4d4e-81f1-48e14248b833" />
+
 The orange hyperboloid, blue Klein disk and green Poincaré disk stand in their true positions. The projection centres are marked O (0,0,0) for Klein and S (0,0,−1) for Poincaré.
 
 **Drawing**
