@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hyperbolic plane viewer</title>
+<meta name="claude:search" content="Interactive 3D viewer of the hyperbolic plane. The hyperboloid (orange), Beltrami-Klein disk (blue) and Poincaré disk (green) stand in their true positions; points, lines, segments and circles drawn on one appear on the other two by projection. Regular {p,q} tilings can be laid over all three. Free rotation, fixed views, flat maps, measurements. Also known as a non-Euclidean geometry sketchpad.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* One self-contained file: no libraries, works offline. Colours: orange = hyperboloid, blue = Klein, green = Poincaré. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#17181a);--panel:light-dark(#f3f3f1,#202224);--ink:light-dark(#1a1a1a,#f1f1ee);--dim:light-dark(#595955,#b3b3ad);--line:light-dark(#d5d5d0,#3b3d40);
+--h:light-dark(#b34d00,#ffb066);--k:light-dark(#0d47a8,#8db8ff);--p:light-dark(#0b6631,#7fe0a0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Avenir Next","Segoe UI",Roboto,"Helvetica Neue",sans-serif;display:grid;grid-template:auto minmax(0,1fr)/300px minmax(0,1fr)}
+button,select,input{font:inherit;color:inherit}
+button{min-height:40px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer}
+button:hover{border-color:var(--ink)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--k);outline-offset:1px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
+h1{font-size:20px;line-height:1.1;margin:0 8px 0 0;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+</style>
+<header>
+  <h1>Hyperbolic plane viewer</h1>
+  <div class="row" id="tools" role="group" aria-label="Tool">
+    <button data-tool="move" title="Select and move points (V)">Move</button>
+    <button data-tool="P" title="Point (P)">Point</button>
+    <button data-tool="L" title="Line through two points (L)">Line</button>
+    <button data-tool="S" title="Segment (S)">Segment</button>
+    <button data-tool="C" title="Circle: centre, then a point on it (C)">Circle</button>
+    <button data-tool="erase" title="Erase (E)">Erase</button>
+  </div>
+  <div class="row">
+    <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button><button id="clear">Clear all</button>
+  </div>
+</header>
+
+<style>
+aside{overflow-y:auto;background:var(--panel);padding:14px 16px 24px;border-right:1px solid var(--line)}
+h2{font-size:15px;font-weight:600;margin:20px 0 8px}h2:first-child{margin-top:0}
+aside label{display:flex;align-items:center;gap:8px;min-height:34px;cursor:pointer}
+input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--ink)}
+input[type=range]{flex:1;accent-color:var(--ink)}
+.surf{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center}
+.surf button{text-align:left}
+.H{color:var(--h)}.K{color:var(--k)}.Q{color:var(--p)}
+button.H[aria-pressed=true]{background:var(--h);border-color:var(--h);color:var(--bg)}
+button.K[aria-pressed=true]{background:var(--k);border-color:var(--k);color:var(--bg)}
+button.Q[aria-pressed=true]{background:var(--p);border-color:var(--p);color:var(--bg)}
+#views{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#views .wide{grid-column:1/-1;text-align:left}
+#list{list-style:none;margin:0;padding:0}
+#list li{display:flex;border-bottom:1px solid var(--line)}
+#list li button{border:0;background:none;border-radius:4px}
+#list li button:first-child{flex:1;text-align:left;padding-left:4px}
+#list li.on button:first-child{font-weight:700;text-decoration:underline;text-underline-offset:3px}
+#info dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 12px;margin:6px 0 0;font-variant-numeric:tabular-nums}
+#info dt{color:var(--dim)}#info dt.H{color:var(--h)}#info dt.K{color:var(--k)}#info dt.Q{color:var(--p)}#info dl{font-size:14px;column-gap:8px}#info dd{margin:0;text-align:right}
+#info p,.note{margin:6px 0 0;color:var(--dim);font-size:14px}
+#t-quick{margin:4px 0 8px}#t-quick button{padding:4px 10px}.pair{display:grid;grid-template-columns:1fr 1.35fr;gap:10px}#t-more[hidden]{display:none}#t-more label{margin-top:4px}
+select{min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:4px 8px;flex:1}
+</style>
+<aside>
+  <h2>Draw on</h2>
+  <div class="surf" id="surf">
+    <button data-on="any">Whatever is in front</button><span class="note" style="margin:0">Show</span>
+    <button data-on="h" class="H">Hyperboloid</button><input type="checkbox" id="show-h" aria-label="Show hyperboloid" checked>
+    <button data-on="k" class="K">Klein disk</button><input type="checkbox" id="show-k" aria-label="Show Klein disk" checked>
+    <button data-on="p" class="Q">Poincaré disk</button><input type="checkbox" id="show-p" aria-label="Show Poincaré disk" checked>
+  </div>
+  <h2>Tiling</h2>
+  <label><input type="checkbox" id="t-on">Show tiling</label>
+  <div class="row" id="t-quick" role="group" aria-label="Quick tilings"></div>
+  <div class="pair">
+    <label for="t-p">Sides <select id="t-p"></select></label>
+    <label for="t-q">At a corner <select id="t-q"></select></label>
+  </div>
+  <p class="note" id="t-info"></p>
+  <div id="t-more">
+    <label for="t-fill">Shading <select id="t-fill"><option value="none">Edges only</option><option value="alt">Alternate tiles</option><option value="tri">Mirror triangles</option></select></label>
+    <label for="t-mid">Centred on <select id="t-mid"><option value="tile">a tile</option><option value="corner">a corner</option><option value="edge">an edge</option></select></label>
+    <label for="t-at">Placed at <select id="t-at"></select></label>
+    <label for="t-turn">Turn <input type="range" id="t-turn" min="0" max="1" step="0.01" value="0"></label>
+    <label for="t-far">Reach <input type="range" id="t-far" min="2.5" max="6" step="0.25" value="4.75"></label>
+    <label><input type="checkbox" id="t-dual">Dual tiling (joins tile centres)</label>
+    <label><input type="checkbox" id="t-snap">Snap drawing to corners and centres</label>
+  </div>
+  <h2>Fixed views</h2>
+  <div id="views">
+    <button data-view="iso">3D</button><button data-view="front">Front</button><button data-view="side">Side</button>
+    <button data-view="top">Top</button><button data-view="below">Below</button><button data-view="low">Low 3D</button>
+    <button data-view="eyeK" class="wide K" title="Camera at O (0,0,0)">From O: Klein matches bowl</button>
+    <button data-view="eyeP" class="wide Q" title="Camera at S (0,0,−1)">From S: Poincaré matches bowl</button>
+  </div>
+  <h2>Selected object</h2>
+  <div id="info"></div>
+  <h2>Objects</h2>
+  <ul id="list"></ul>
+  <h2>Display</h2>
+  <label for="rays">Projection rays <select id="rays"><option value="sel">Selected</option><option value="all">All</option><option value="none">None</option></select></label>
+  <label><input type="checkbox" id="grid" checked>Grid (steps of 0.5)</label>
+  <label><input type="checkbox" id="names" checked>Point names</label>
+  <label><input type="checkbox" id="cone">Light cone</label>
+  <label><input type="checkbox" id="flat">Parallel projection</label>
+  <label><input type="checkbox" id="maps" checked>Flat maps beside the 3D view</label>
+  <label for="rmax">Bowl size <input type="range" id="rmax" min="1" max="3.2" step="0.05" value="1.9"></label>
+  <label for="alpha">Opacity <input type="range" id="alpha" min="0.05" max="0.85" step="0.05" value="0.35"></label>
+  <h2>Examples</h2>
+  <div class="row" id="examples">
+    <button data-ex="mixed">Line and circle</button><button data-ex="parallels">Many parallels</button><button data-ex="circles">Equal circles</button><button data-ex="triangle">Triangle</button><button data-ex="pentagon">Right-angled pentagon</button>
+  </div>
+</aside>
+
+<style>
+main{position:relative;overflow:hidden;touch-action:none}
+main canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#over{pointer-events:none}
+#gl{cursor:grab}#gl.draw{cursor:crosshair}#gl.pt{cursor:pointer}
+.cap{position:absolute;min-height:28px;padding:0 8px;font-size:14px;font-weight:600;border-color:transparent;background:none}.cap:hover{border-color:currentColor}.cap[hidden]{display:none}
+#hint{position:absolute;left:14px;top:10px;margin:0;max-width:min(60%,420px);font-size:14px;color:var(--dim);pointer-events:none}
+#zoom{position:absolute;left:12px;display:flex;gap:6px}#zoom button{width:44px;min-height:44px;padding:0;font-size:20px;line-height:1}#zoom #fit{width:auto;padding:0 12px;font-size:15px}
+#fail{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:var(--bg)}#fail[hidden]{display:none}
+@media(max-width:820px){
+ html,body{height:auto}
+ body{display:block}
+ main{height:min(78vh,150vw)}
+ aside{border:0;border-top:1px solid var(--line)}
+ body{display:flex;flex-direction:column}main{order:1;flex:none}aside{order:2}
+ button:not(.cap){min-height:44px}
+ h1{font-size:18px}
+}
+</style>
+<main id="stage">
+  <canvas id="gl" aria-label="3D view of the three models; drag to rotate, click to draw"></canvas>
+  <canvas id="over"></canvas>
+  <p id="hint" role="status"></p>
+  <button class="cap" data-cap="v"></button><button class="cap H" data-cap="h"></button><button class="cap K" data-cap="k"></button><button class="cap Q" data-cap="p"></button>
+  <div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="fit">Reset view</button></div>
+  <div id="fail" hidden>This tool needs WebGL 2, which this browser or its settings do not provide. Try a current Chrome, Edge, Firefox or Safari.</div>
+</main>
+
+<script>
+{
+"use strict";
+const $=id=>document.getElementById(id), all=s=>[...document.querySelectorAll(s)];
+const {sinh,cosh,tanh,asinh,acosh,atanh,sqrt,hypot,min,max,PI,cos,sin,tan,abs,atan,atan2}=Math;
+
+/* ---------- Hyperbolic geometry. A point is X=[x,y,t] with t²−x²−y²=1, t>0. ---------- */
+const comb=(A,a,B,b)=>[A[0]*a+B[0]*b,A[1]*a+B[1]*b,A[2]*a+B[2]*b];
+const lor=(A,B)=>A[0]*B[0]+A[1]*B[1]-A[2]*B[2];
+const dist=(A,B)=>{const d=comb(A,1,B,-1);return 2*asinh(sqrt(max(0,lor(d,d)))/2)};
+const rho=X=>asinh(hypot(X[0],X[1]));
+const polar=(r,a)=>[sinh(r)*cos(a),sinh(r)*sin(a),cosh(r)];
+const lift=(x,y)=>[x,y,sqrt(1+x*x+y*y)];
+// The three pictures of one point, and the way back from each disk.
+const onK=X=>[X[0]/X[2],X[1]/X[2],1];
+const onP=X=>[X[0]/(1+X[2]),X[1]/(1+X[2]),0];
+const fromK=(x,y)=>{const t=1/sqrt(1-x*x-y*y);return lift(x*t,y*t)};
+const fromP=(x,y)=>{const q=2/(1-x*x-y*y);return lift(x*q,y*q)};
+
+// Line through A and B: X(s)=F·cosh s + v·sinh s, F = the point nearest the vertex.
+function lineOf(A,B){
+  const d=dist(A,B); if(d<1e-6) return null;
+  const u=comb(comb(B,1,A,-cosh(d)),1/sinh(d),A,0), s0=atanh(max(-1+1e-15,min(1-1e-15,-u[2]/A[2])));
+  return {F:comb(A,cosh(s0),u,sinh(s0)),v:comb(A,sinh(s0),u,cosh(s0)),a:-s0,b:d-s0,d};
+}
+const RMAX=()=>S.rmax;
+function curves(o){                       // -> {h:[polyline…], k:[…], p:[…]}
+  const A=get(o.a),B=get(o.b),out={h:[],k:[],p:[]}; if(!A||!B) return out;
+  return o.t==='C'?circleCurves(A.x,B.x):lineCurves(A.x,B.x,o.t==='S');
+}
+function lineCurves(A,B,seg){
+  const g=lineOf(A,B),out={h:[],k:[],p:[]}; if(!g) return out;
+  const at=s=>comb(g.F,cosh(s),g.v,sinh(s)), run=(a,b,n,f)=>Array.from({length:n+1},(_,i)=>f(at(a+(b-a)*i/n)));
+  const a=seg?g.a:-12,b=seg?g.b:12;
+  out.k.push([onK(at(a)),onK(at(b))]);
+  out.p.push(run(a,b,seg?64:200,onP));
+  const c=cosh(RMAX())/g.F[2];
+  if(c>1){const m=acosh(c),lo=max(a,-m),hi=min(b,m); if(lo<hi) out.h.push(run(lo,hi,80,X=>X))}
+  return out;
+}
+function circleCurves(C,B){
+  const out={h:[],k:[],p:[]},r=dist(C,B),R=rho(C),n=240; if(r<1e-6) return out;
+  // In the Poincaré disk a hyperbolic circle is a Euclidean circle, so sample it evenly there.
+  const e=R<1e-9?[1,0]:[C[0]/sinh(R),C[1]/sinh(R)],p=tanh((R+r)/2),q=tanh((R-r)/2),m=(p+q)/2,w=(p-q)/2;
+  const X=Array.from({length:n+1},(_,i)=>{const a=2*PI*i/n;return fromP(m*e[0]+w*cos(a),m*e[1]+w*sin(a))});
+  out.k.push(X.map(onK)); out.p.push(X.map(onP));
+  const T=cosh(RMAX()); let cur=[];
+  X.forEach((Y,i)=>{
+    const inn=Y[2]<=T,prev=X[i-1];
+    if(prev&&inn!==(prev[2]<=T)){const f=(T-prev[2])/(Y[2]-prev[2]);cur.push(comb(prev,1-f,Y,f)); if(!inn){out.h.push(cur);cur=[]}}
+    if(inn) cur.push(Y);
+  });
+  if(cur.length>1) out.h.push(cur);
+  return out;
+}
+
+/* ---------- State ---------- */
+const S={obj:[],sel:null,tool:'move',on:'any',show:{h:true,k:true,p:true},rays:'sel',grid:true,names:true,cone:false,flat:false,maps:true,rmax:1.9,alpha:.35,main:'v',
+  til:{on:false,p:7,q:3,fill:'alt',mid:'tile',at:0,turn:0,far:4.75,dual:false,snap:true}};
+let undo=[],redo=[],pend=null,hover=null,ghost=null,spot=null,dirty=true;   // spot: tiling corner or centre under the pointer
+const get=id=>S.obj.find(o=>o.id===id);
+const newId=()=>1+max(0,...S.obj.map(o=>o.id));
+const nameOf=n=>String.fromCharCode(65+n%26)+(n>25?Math.floor(n/26):'');
+const freeName=()=>{const u=new Set(S.obj.map(o=>o.n));let n=0;while(u.has(n))n++;return n};
+const snap=()=>JSON.stringify(S.obj);
+function commit(before){undo.push(before);if(undo.length>200)undo.shift();redo=[];changed()}
+function changed(){if(S.sel!=null&&!get(S.sel))S.sel=null;dirty=true;panel();save()}
+function addPoint(X,hid){const o={id:newId(),t:'P',x:X,n:hid?-1:freeName()};if(hid)o.hid=1;S.obj.push(o);return o.id}
+function addCurve(t,a,b){const o={id:newId(),t,a,b};S.obj.push(o);return o.id}
+function remove(id){
+  const kids=S.obj.filter(o=>o.a===id||o.b===id).map(o=>o.id),o=get(id);
+  S.obj=S.obj.filter(q=>q.id!==id&&!kids.includes(q.id));
+  // helper points that no curve uses any more go too
+  S.obj=S.obj.filter(q=>!q.hid||S.obj.some(c=>c.a===q.id||c.b===q.id));
+}
+const persist=()=>({v:1,obj:S.obj,sel:S.sel,on:S.on,show:S.show,rays:S.rays,grid:S.grid,names:S.names,cone:S.cone,flat:S.flat,maps:S.maps,rmax:S.rmax,alpha:S.alpha,til:S.til});
+function save(){try{localStorage.setItem('hyperbolic-viewer',JSON.stringify(persist()))}catch{}}
+function restore(d){
+  if(!d||d.v!==1||!Array.isArray(d.obj)) return false;
+  const pts=d.obj.filter(o=>o.t==='P'&&Array.isArray(o.x)&&o.x.every(Number.isFinite)),ids=new Set(pts.map(o=>o.id));
+  S.obj=[...pts,...d.obj.filter(o=>'LSC'.includes(o.t)&&ids.has(o.a)&&ids.has(o.b))].map(o=>({...o,id:+o.id,...(o.t==='P'?{n:+o.n}:{})}));
+  for(const k of['sel','on','rays','grid','names','cone','flat','maps','rmax','alpha']) if(k in d) S[k]=d[k];
+  if(d.til&&typeof d.til==='object') for(const k in S.til) if(typeof d.til[k]===typeof S.til[k]) S.til[k]=d.til[k];
+  fixQ();
+  if(d.show) S.show={h:!!d.show.h,k:!!d.show.k,p:!!d.show.p};
+  return true;
+}
+const EX={
+  mixed(){addCurve('L',addPoint(polar(.75,2.5)),addPoint(polar(.95,4.4)));S.sel=addCurve('C',addPoint(polar(.9,.45)),addPoint(polar(.35,-.4)));addPoint(polar(1.1,1.75))},
+  parallels(){const a=polar(1,-2.2),b=polar(1,-.94);const l=addCurve('L',addPoint(a),addPoint(b)),P=polar(.25,PI/2),p=addPoint(P);
+    for(const y of[-.32,-.16,0,.16,.32]) addCurve('L',p,addPoint(fromP(.55*cos(y*1.6),tanh(.125)+.55*sin(y*1.6)),true)); S.sel=l},
+  circles(){let k;for(const[r,a]of[[0,0],[1.1,0],[1.1,PI*2/3],[1.1,PI*4/3],[2.1,PI/3],[2.1,PI],[2.1,PI*5/3]]){const c=addPoint(polar(r,a)),id=addCurve('C',c,addPoint(r?polar(r-.5,a):polar(.5,0),true));if(r===1.1&&!a)k=id}S.sel=k},
+  triangle(){const v=[1.5,1.25,1.4].map((r,i)=>addPoint(polar(r,PI/2+i*2.1)));for(let i=0;i<3;i++)S.sel=addCurve('S',v[i],v[(i+1)%3])},
+  pentagon(){const R=acosh(1/tan(PI/5)),v=[0,1,2,3,4].map(i=>addPoint(polar(R,PI/2+i*2*PI/5)));for(let i=0;i<5;i++)S.sel=addCurve('S',v[i],v[(i+1)%5])}
+};
+
+/* ---------- Regular tilings {p,q}: p-sided tiles, q at every corner. Hyperbolic when (p−2)(q−2) > 4. ---------- */
+const qMin=p=>Math.floor(4/(p-2))+3;
+function fixQ(){const t=S.til;t.p=max(3,min(12,Math.round(t.p)));t.q=max(qMin(t.p),min(12,Math.round(t.q)))}
+const unit=X=>{const l=sqrt(max(1e-12,-lor(X,X)));return[X[0]/l,X[1]/l,X[2]/l]};
+const between=(A,B,f)=>unit(comb(A,1-f,B,f));
+const push=(P,X)=>{const[x,y,c]=P,k=(X[0]*x+X[1]*y)/(1+c)+X[2];return[X[0]+x*k,X[1]+y*k,x*X[0]+y*X[1]+c*X[2]]};  // slide that takes the vertex to P
+function mirror(A,B){const c=[A[1]*B[2]-A[2]*B[1],A[2]*B[0]-A[0]*B[2],-(A[0]*B[1]-A[1]*B[0])],l=sqrt(lor(c,c)),n=c.map(v=>v/l);return X=>comb(X,1,n,-2*lor(X,n))}
+const tilePos=()=>{const o=S.til.at&&get(S.til.at);return o&&o.t==='P'?o.x:[0,0,1]};
+let tiles=null,tilesKey='';
+function tiling(){
+  const t=S.til;if(!t.on)return null;const at=tilePos(),key=[t.p,t.q,t.mid,t.turn,t.far,...at].join();if(key===tilesKey)return tiles;
+  const p=t.p,q=t.q,Rc=acosh(1/(tan(PI/p)*tan(PI/q))),ri=acosh(cos(PI/q)/sin(PI/p)),a0=t.turn*2*PI/(t.mid==='corner'?q:t.mid==='edge'?2:p);
+  const off=t.mid==='tile'?null:polar(t.mid==='corner'?Rc:ri,PI),first=t.mid==='edge'?PI/p:t.mid==='tile'?PI/2:0;
+  const spin=X=>[X[0]*cos(a0)-X[1]*sin(a0),X[0]*sin(a0)+X[1]*cos(a0),X[2]],set=X=>push(at,spin(off?push(off,X):X));
+  const id=X=>Math.round((X[0]+.000137)*400)+','+Math.round((X[1]+.000171)*400);
+  const list=[{c:set([0,0,1]),v:Array.from({length:p},(_,i)=>set(polar(Rc,first+i*2*PI/p))),d:0}],seen=new Set([id(list[0].c)]),edges=[],es=new Set(),nodes=[],ns=new Set(),lim=cosh(t.far+ri);
+  for(let i=0;i<list.length;i++){const T=list[i];nodes.push(T.c);
+    for(let j=0;j<p;j++){const A=T.v[j],B=T.v[(j+1)%p],m=mirror(A,B),C=m(T.c),e=id(between(A,B,.5)),k=id(A);
+      if(!ns.has(k)){ns.add(k);nodes.push(A)}
+      if(!es.has(e)){es.add(e);edges.push([A,B,T.c,C])}
+      if(C[2]<=lim&&list.length<4000){const n=id(C);if(!seen.has(n)){seen.add(n);list.push({c:C,v:T.v.map(m),d:T.d+1})}}}}
+  tilesKey=key;tiles={list,edges,nodes,Rc,ri,side:2*acosh(cos(PI/p)/sin(PI/q))};return tiles;
+}
+
+/* ---------- Cameras. q rotates world axes to view axes; fov→0 gives parallel projection. ---------- */
+const qmul=(a,b)=>[a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]];
+const qnorm=q=>{const l=hypot(...q);return q.map(v=>v/l)};
+const qax=(x,y,z,a)=>[x*sin(a/2),y*sin(a/2),z*sin(a/2),cos(a/2)];
+const rows=([x,y,z,w])=>[[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)],[2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)],[2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]];
+const slerp=(a,b,f)=>{let d=a.reduce((s,v,i)=>s+v*b[i],0);if(d<0){b=b.map(v=>-v);d=-d}if(d>.9995)return qnorm(a.map((v,i)=>v+(b[i]-v)*f));const t=Math.acos(d);return a.map((v,i)=>(v*sin((1-f)*t)+b[i]*sin(f*t))/sin(t))};
+// Turn by az about the t axis, then tilt: el=90° looks straight down, 0° from the side, −90° from below.
+const look=(az,el)=>qmul(qax(1,0,0,(el-90)*PI/180),qax(0,0,1,-az*PI/180));
+const FOV=28*PI/180, FLAT=.6*PI/180;
+const fov0=()=>S.flat?FLAT:FOV;
+const VIEWS={
+  iso:()=>body(look(25,24)),low:()=>body(look(25,-22)),front:()=>body(look(0,0)),side:()=>body(look(90,0)),
+  top:()=>body(look(0,90)),below:()=>body(look(0,-90)),
+  eyeK:()=>({q:look(0,-90),c:[0,0,1],span:1.18,fov:2*atan(1.18)}),
+  eyeP:()=>({q:look(0,-90),c:[0,0,0],span:1.18,fov:2*atan(1.18)})
+};
+function body(q){const T=cosh(S.rmax),R=sinh(S.rmax),v=vp('v'),as=v?v.w/v.h:1.4,hh=(T+1)/2;return{q,c:[0,0,(T-1)/2],span:max(hh*1.22,R*1.12,R*1.12/as,hypot(R,hh)*.93/max(1,1/as)),fov:fov0()}}
+const flatCam=(id)=>({q:look(0,90),c:[0,(id==='h'?sinh(S.rmax):1)*.13,{h:0,k:1,p:0}[id]],span:(id==='h'?sinh(S.rmax):1)*1.2,fov:FLAT});
+const cam={v:null,h:null,k:null,p:null};
+let anim=null;
+const still=matchMedia('(prefers-reduced-motion:reduce)');
+function fly(id,to,ms=550){if(still.matches||!cam[id]){cam[id]=to;anim=null;dirty=true;return}anim={id,from:{...cam[id]},to,t0:performance.now(),ms};dirty=true}
+function stepAnim(now){if(!anim)return;let f=min(1,(now-anim.t0)/anim.ms);const e=f*f*(3-2*f),{from:a,to:b}=anim,mix=(u,v)=>u+(v-u)*e;
+  cam[anim.id]={q:slerp(a.q,b.q,e),c:a.c.map((u,i)=>mix(u,b.c[i])),span:mix(a.span,b.span),fov:mix(a.fov,b.fov)};dirty=true;if(f>=1)anim=null}
+function setup(id,v){                      // matrix + helpers for one viewport
+  const C=cam[id],R=rows(C.q),D=C.span/tan(C.fov/2),as=v.w/v.h,f=1/tan(C.fov/2);
+  // span is the visible half-height; on tall panels it is the half-width instead
+  const fy=as<1?f*as:f,fx=fy/as,B=cosh(S.rmax)+4+C.span,n=max(.02,D-B),F=D+B;
+  const M=new Float32Array(16),t=R.map(r=>-(r[0]*C.c[0]+r[1]*C.c[1]+r[2]*C.c[2])); t[2]-=D;
+  for(let j=0;j<4;j++){const g=i=>j<3?R[i][j]:t[i];M[j*4]=fx*g(0);M[j*4+1]=fy*g(1);M[j*4+2]=(F+n)/(n-F)*g(2)+(j===3?2*F*n/(n-F):0);M[j*4+3]=-g(2)}
+  const eye=C.c.map((c,i)=>c+R[2][i]*D);
+  return{id,v,M,R,D,fx,fy,eye,
+    to(P){const w=M[3]*P[0]+M[7]*P[1]+M[11]*P[2]+M[15];if(w<.01)return null;
+      return[v.x+v.w*(.5+.5*(M[0]*P[0]+M[4]*P[1]+M[8]*P[2]+M[12])/w),v.y+v.h*(.5-.5*(M[1]*P[0]+M[5]*P[1]+M[9]*P[2]+M[13])/w)]},
+    ray(px,py){const a=((px-v.x)/v.w*2-1)/fx,b=(1-(py-v.y)/v.h*2)/fy;return{o:eye,d:[0,1,2].map(i=>R[0][i]*a+R[1][i]*b-R[2][i])}}};
+}
+
+/* ---------- Layout of the viewports ---------- */
+const stage=$('stage'); let VP=[],W=0,H=0;
+const vp=id=>VP.find(v=>v.id===id);
+function layout(){
+  W=stage.clientWidth;H=stage.clientHeight;
+  const rest=['v','h','k','p'].filter(i=>i!==S.main);
+  if(!S.maps) VP=[{id:S.main,x:0,y:0,w:W,h:H}];
+  else if(W>=620&&W>H*.95){const s=min(H/3,W*.3);VP=[{id:S.main,x:0,y:0,w:W-s,h:H},...rest.map((id,i)=>({id,x:W-s,y:i*H/3,w:s,h:H/3}))]}
+  else{const s=W/3;VP=[{id:S.main,x:0,y:0,w:W,h:H-s},...rest.map((id,i)=>({id,x:i*s,y:H-s,w:s,h:s}))]}
+  const names={v:'3D view',h:'Hyperboloid',k:'Klein disk',p:'Poincaré disk'};
+  all('.cap').forEach(b=>{const v=vp(b.dataset.cap);b.hidden=!v||v.id===S.main;if(b.hidden)return;
+    b.textContent=names[v.id];b.title='Enlarge this view';b.style.left=v.x+3+'px';b.style.top=v.y+3+'px'});
+  $('zoom').style.top=VP[0].h-56+'px';
+  const r=min(2,devicePixelRatio||1);for(const c of[$('gl'),$('over')]){c.width=round(W*r);c.height=round(H*r)}
+  dirty=true;
+}
+const round=Math.round;
+
+/* ---------- WebGL: one shader for surfaces, one for thick round lines and dots ---------- */
+const gl=$('gl').getContext('webgl2',{antialias:true,alpha:false});
+if(!gl) $('fail').hidden=false;
+let surfP,lineP,meshes={},lineBuf,lineVao,fanBuf,fanVao,quad,tileGL=null;
+function prog(vs,fs){const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,'#version 300 es\nprecision highp float;\n'+s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}
+  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+  const u={};for(let i=0,n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i<n;i++){const a=gl.getActiveUniform(p,i);u[a.name]=gl.getUniformLocation(p,a.name)}return{p,u}}
+function initGL(){
+  surfP=prog(`layout(location=0)in vec3 a;layout(location=1)in vec3 n;uniform mat4 M;out vec3 N,P;void main(){N=n;P=a;gl_Position=M*vec4(a,1.);}`,
+  `in vec3 N,P;uniform vec4 C;uniform vec3 E;uniform float G;out vec4 o;void main(){vec3 n=normalize(N),v=normalize(E-P);float f=abs(dot(n,v)),l=.82+.25*abs(dot(n,normalize(vec3(.4,-.5,.8))));
+   float a=min(.95,C.a*(1.+G*1.1*pow(1.-f,2.)));o=vec4(C.rgb*mix(1.,l,G)*a,a);}`);
+  lineP=prog(`layout(location=0)in vec2 q;layout(location=1)in vec3 a;layout(location=2)in vec3 b;layout(location=3)in vec4 c;layout(location=4)in vec2 w;
+   uniform mat4 M;uniform vec2 V;uniform vec3 B;uniform float K;out vec4 vc;out vec2 xy;flat out vec3 lw;
+   void main(){vec4 A=M*vec4(a,1.),Z=M*vec4(b,1.);float e=.02;
+    if(A.w<e&&Z.w<e){gl_Position=vec4(2.,2.,2.,1.);return;}
+    vec3 aa=a,bb=b;if(A.w<e){aa=mix(a,b,(e-A.w)/(Z.w-A.w));A=M*vec4(aa,1.);}else if(Z.w<e){bb=mix(b,a,(e-Z.w)/(A.w-Z.w));Z=M*vec4(bb,1.);}
+    vec2 s=A.xy/A.w*V*.5,t=Z.xy/Z.w*V*.5,d=t-s;float L=length(d);d=L>1e-4?d/L:vec2(1.,0.);vec2 n=vec2(-d.y,d.x);float r=w.x*K*.5+1.;
+    vec2 p=(q.x<0.?s:t)+d*q.x*r+n*q.y*r;vec4 z=M*vec4((q.x<0.?aa:bb)+B,1.);
+    vc=c;xy=vec2(q.x<0.?-r:L+r,q.y*r);lw=vec3(L,w.x*K*.5,w.y);gl_Position=vec4(p/(V*.5),z.z/max(z.w,.001),1.);}`,
+  `in vec4 vc;in vec2 xy;flat in vec3 lw;uniform vec3 paper;uniform float K,cut;out vec4 o;void main(){float d=length(vec2(xy.x-clamp(xy.x,0.,lw.x),xy.y)),a=clamp(lw.y-d+.5,0.,1.);if(a<cut)discard;
+   vec3 c=lw.z>.5?mix(paper,vc.rgb,clamp(lw.y-1.6*K-d+.5,0.,1.)):vc.rgb;a*=vc.a;o=vec4(c*a,a);}`);
+  quad=gl.createBuffer();({vao:lineVao,buf:lineBuf}=lineSet());tileGL=null;
+  fanVao=gl.createVertexArray();fanBuf=gl.createBuffer();bindTri(fanVao,fanBuf);
+}
+function lineSet(){const vao=gl.createVertexArray(),buf=gl.createBuffer();gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,buf);let o=0;[3,3,4,2].forEach((n,i)=>{gl.enableVertexAttribArray(i+1);gl.vertexAttribPointer(i+1,n,gl.FLOAT,false,48,o);gl.vertexAttribDivisor(i+1,1);o+=n*4});
+  return{vao,buf,n:0};
+}
+function bindTri(vao,buf){gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12)}
+function mesh(name,nu,nv,f){const d=[],P=(i,j)=>f(i/nu,j/nv*2*PI);for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){const a=P(i,j),b=P(i+1,j),c=P(i+1,j+1),e=P(i,j+1);d.push(...a,...b,...c,...a,...c,...e)}
+  const m=meshes[name]??={vao:gl.createVertexArray(),buf:gl.createBuffer()};bindTri(m.vao,m.buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(d),gl.STATIC_DRAW);m.n=d.length/6}
+let meshR=0;
+function buildMeshes(){if(meshR===S.rmax)return;meshR=S.rmax;const T=cosh(S.rmax);
+  mesh('h',40,96,(u,a)=>{const r=u*S.rmax,s=sinh(r),c=cosh(r),l=hypot(s,c);return[s*cos(a),s*sin(a),c,-s*cos(a)/l,-s*sin(a)/l,c/l]});
+  mesh('k',1,96,(u,a)=>[u*cos(a),u*sin(a),1,0,0,1]);mesh('p',1,96,(u,a)=>[u*cos(a),u*sin(a),0,0,0,1]);
+  mesh('cone',1,96,(u,a)=>[u*T*cos(a),u*T*sin(a),u*T,-cos(a)*.7,-sin(a)*.7,.7]);
+}
+
+/* ---------- Colours ---------- */
+const hex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)/255);
+const PAL={light:{paper:'#ffffff',h:'#b34d00',k:'#0d47a8',p:'#0b6631',sh:'#f58a1f',sk:'#3b7cf0',sp:'#2fae62',grey:'#77777a',ink:'#1a1a1a'},
+           dark:{paper:'#17181a',h:'#ffb066',k:'#8db8ff',p:'#7fe0a0',sh:'#e07a1a',sk:'#3f7df0',sp:'#2c9c58',grey:'#8d8d90',ink:'#f1f1ee'}};
+const darkQ=matchMedia('(prefers-color-scheme:dark)');
+const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':darkQ.matches};
+const pal=()=>PAL[isDark()?'dark':'light'];
+
+/* ---------- Turning the state into lines, dots and fans ---------- */
+const KEY=['h','k','p'], place={h:X=>X,k:onK,p:onP};
+let shapes=[];                            // [{o, c:curves}] for drawing and for picking
+function build(){
+  shapes=S.obj.filter(o=>!o.hid).map(o=>o.t==='P'?{o,c:{h:[[o.x]],k:[[onK(o.x)]],p:[[onP(o.x)]]}}:{o,c:curves(o)});
+  if(pend&&ghost){                         // preview of the curve being drawn
+    const A=pend.id!=null?get(pend.id)?.x:pend.x;
+    if(A) shapes.push({o:{id:-1,t:S.tool,g:1},c:S.tool==='C'?circleCurves(A,ghost.x):lineCurves(A,ghost.x,S.tool==='S')});
+  }
+  if(spot) shapes.push({o:{id:-3,t:'P',g:1,x:spot},c:{h:[[spot]],k:[[onK(spot)]],p:[[onP(spot)]]}});
+  if(pend&&pend.id==null) shapes.push({o:{id:-2,t:'P',g:1,x:pend.x},c:{h:[[pend.x]],k:[[onK(pend.x)]],p:[[onP(pend.x)]]}});
+}
+function gather(id){                       // geometry for one viewport
+  const C=pal(),col=Object.fromEntries(Object.entries(C).map(([k,v])=>[k,hex(v)])),vis=id==='v'?S.show:{h:id==='h',k:id==='k',p:id==='p'};
+  const grid=[],line=[],dots=[],fan={k:[],p:[]},T=cosh(S.rmax);
+  const seg=(to,a,b,c,al,w,kind=0)=>to.push(...a,...b,...c,al,w,kind);
+  const poly=(to,p,c,al,w)=>{for(let i=1;i<p.length;i++)seg(to,p[i-1],p[i],c,al,w)};
+  const small=vp(id)&&vp(id).id!==S.main?.8:1;
+  const ring=(r,f)=>Array.from({length:97},(_,i)=>f(polar(r,i*PI/48)));
+  for(const m of KEY) if(vis[m]){
+    if(S.grid){for(let r=.5;r<(m==='h'?S.rmax-.01:4.01);r+=.5) poly(grid,ring(r,place[m]),col[m],.33,1);
+      const R=m==='h'?S.rmax:12;for(let i=0;i<12;i++) poly(grid,Array.from({length:m==='h'?25:2},(_,j,n=m==='h'?24:1)=>place[m](polar(R*j/n,i*PI/6))),col[m],.33,1)}
+    const rim=m==='h'?ring(S.rmax,X=>X):Array.from({length:97},(_,i)=>[cos(i*PI/48),sin(i*PI/48),m==='k'?1:0]);
+    poly(grid,rim,col[m],1,1.6*small);
+  }
+  if(id==='v'){
+    seg(grid,[0,0,-1],[0,0,T],col.grey,.7,1.2);
+    seg(dots,[0,0,0],[0,0,0],col.k,1,9,1);seg(dots,[0,0,-1],[0,0,-1],col.p,1,9,1);
+  }
+  for(const{o,c}of shapes){
+    const hot=o.id===S.sel||o.id===hover,w=(hot?5:3)*small;
+    for(const m of KEY) if(vis[m]) for(const p of c[m]){
+      if(o.t==='P'){if(m==='h'&&p[0][2]>T)continue;seg(dots,p[0],p[0],col[m],1,(hot?15:12)*small,1)}
+      else poly(line,p,col[m],o.g?.65:1,w);
+    }
+    if(id!=='v'||S.rays==='none'||(S.rays==='sel'&&o.id!==S.sel&&!o.g)||o.id===-3) continue;
+    const eye=cam.v.fov>1;                 // from inside a projection centre only the matching rays make sense, and they are points
+    if(o.t==='P'){                         // rays S→bowl through the Poincaré image, O→bowl through the Klein image
+      const X=o.x??c.h[0][0];for(const[m,s]of[['k',0],['p',-1]]) if(vis[m]){const e=X[2]<=T?1:(T-s)/(X[2]-s);seg(line,[0,0,s],[X[0]*e,X[1]*e,s+(X[2]-s)*e],col[m],.9,1.5)}
+    }else if(!eye) for(const p of c.h) for(const[m,s]of[['k',0],['p',-1]]) if(vis[m]) for(let i=1;i<p.length;i++){
+      const a=p[i-1],b=p[i],u=[a[0],a[1],a[2]-s],v=[b[0],b[1],b[2]-s],n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];fan[m].push(0,0,s,...n,...a,...n,...b,...n)}
+  }
+  return{grid,line,dots,fan,vis,col};
+}
+function drawLines(arr,view,bias,write){const own=!Array.isArray(arr),count=own?arr.n:arr.length/12;if(!count)return;   // a ready-made set, or a list to upload
+  const r=$('gl').width/W;gl.useProgram(lineP.p);gl.uniformMatrix4fv(lineP.u.M,false,view.M);gl.uniform2f(lineP.u.V,view.v.w*r,view.v.h*r);gl.uniform1f(lineP.u.K,r);gl.uniform3fv(lineP.u.paper,hex(pal().paper));
+  const b=bias*min(1,cam[view.id].span*.3);gl.uniform3f(lineP.u.B,view.R[2][0]*b,view.R[2][1]*b,view.R[2][2]*b);gl.depthMask(false);gl.uniform1f(lineP.u.cut,.02);
+  gl.bindVertexArray(own?arr.vao:lineVao);if(!own){gl.bindBuffer(gl.ARRAY_BUFFER,lineBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.DYNAMIC_DRAW)}gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,count);
+  // depth in a second pass, so the soft edge of one piece never blocks the next
+  if(write){gl.depthMask(true);gl.colorMask(false,false,false,false);gl.uniform1f(lineP.u.cut,.5);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,count);gl.colorMask(true,true,true,true)}}
+function drawSurf(vao,n,view,c,a,g){gl.useProgram(surfP.p);gl.uniformMatrix4fv(surfP.u.M,false,view.M);gl.uniform4f(surfP.u.C,...c,a);gl.uniform3fv(surfP.u.E,view.eye);gl.uniform1f(surfP.u.G,g);gl.depthMask(false);gl.bindVertexArray(vao);gl.drawArrays(gl.TRIANGLES,0,n)}
+// The tiling is uploaded once and reused until something about it changes, so rotating stays smooth.
+let tileGLKey='';
+function tileSets(){
+  const g=tiling(),t=S.til;if(!g)return null;
+  const key=[tilesKey,t.fill,t.dual,S.rmax,isDark()].join('|');if(tileGL&&key===tileGLKey)return tileGL;tileGLKey=key;
+  tileGL??={line:{h:lineSet(),k:lineSet(),p:lineSet()},fill:Object.fromEntries(KEY.map(m=>[m,{vao:gl.createVertexArray(),buf:gl.createBuffer(),n:0}]))};
+  const C=pal(),T=cosh(S.rmax),L={h:[],k:[],p:[]},F={h:[],k:[],p:[]};
+  const strip=(A,B,al,w)=>{
+    const a=onP(A),b=onP(B),mid=onP(between(A,B,.5)),seg=(m,u,v,k)=>L[m].push(...u,...v,...hex(C[m]),al,w*k,0);
+    const ka=onK(A),kb=onK(B);seg('k',ka,kb,.35+.65*sqrt(max(0,1-min(ka[0]**2+ka[1]**2,kb[0]**2+kb[1]**2))));
+    const n=max(1,min(18,Math.ceil(hypot(a[0]-b[0],a[1]-b[1])*26))),thin=.35+.65*(1-mid[0]**2-mid[1]**2);
+    let u=a;for(let i=1;i<=n;i++){const v=i===n?b:onP(between(A,B,i/n));seg('p',u,v,thin);u=v}
+    const N=max(2,min(18,Math.ceil(dist(A,B)*8)));let P=A;
+    for(let i=1;i<=N;i++){const Q=i===N?B:between(A,B,i/N),x=P[2]<=T,y=Q[2]<=T;if(x||y){const k=(T-P[2])/(Q[2]-P[2]),X=x&&y?null:comb(P,1-k,Q,k);seg('h',x?P:X,y?Q:X,1)}P=Q}
+  };
+  for(const[A,B,c,d]of g.edges){strip(A,B,1,1.9);if(t.dual)strip(c,d,.6,1.2)}
+  if(t.fill!=='none'){
+    const flat=(m,...P)=>{for(const X of P)F[m].push(...X,0,0,1)};
+    const bowl=P=>{const o=[];P.forEach((A,i)=>{const B=P[(i+1)%3],x=A[2]<=T,y=B[2]<=T;if(x)o.push(A);if(x!==y){const k=(T-A[2])/(B[2]-A[2]);o.push(comb(A,1-k,B,k))}});
+      for(let i=2;i<o.length;i++)for(const X of[o[0],o[i-1],o[i]]){const l=hypot(...X);F.h.push(...X,-X[0]/l,-X[1]/l,X[2]/l)}};
+    const piece=(A,B,D)=>{                 // one triangle, A = tile centre
+      flat('k',onK(A),onK(B),onK(D));
+      const a=onP(A),b=onP(B),d=onP(D),n=max(1,min(14,Math.ceil(hypot(b[0]-d[0],b[1]-d[1])*22)));let u=b;for(let i=1;i<=n;i++){const v=i===n?d:onP(between(B,D,i/n));flat('p',a,u,v);u=v}
+      if(rho(A)-g.Rc>S.rmax)return;
+      const m=max(2,min(9,Math.ceil(g.Rc*4))),at=(i,j)=>unit([0,1,2].map(k=>A[k]*(1-i/m)+B[k]*(i-j)/m+D[k]*j/m));
+      for(let i=0;i<m;i++)for(let j=0;j<=i;j++){bowl([at(i,j),at(i+1,j),at(i+1,j+1)]);if(j<i)bowl([at(i,j),at(i+1,j+1),at(i,j+1)])}
+    };
+    for(const x of g.list)for(let j=0;j<x.v.length;j++){const A=x.v[j],B=x.v[(j+1)%x.v.length];
+      if(t.fill==='alt'){if(x.d%2===0)piece(x.c,A,B)}
+      else{const M=between(A,B,.5);for(const[u,v,V]of[[A,M,A],[M,B,B]]){const c=onK(x.c),m=onK(M),w=onK(V);if((m[0]-c[0])*(w[1]-c[1])-(m[1]-c[1])*(w[0]-c[0])>0)piece(x.c,u,v)}}}
+  }
+  for(const m of KEY){const a=tileGL.line[m],b=tileGL.fill[m];gl.bindBuffer(gl.ARRAY_BUFFER,a.buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(L[m]),gl.STATIC_DRAW);a.n=L[m].length/12;
+    bindTri(b.vao,b.buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(F[m]),gl.STATIC_DRAW);b.n=F[m].length/6}
+  return tileGL;
+}
+let views=[];
+function render(){
+  buildMeshes();build();const r=$('gl').width/W,Pp=hex(pal().paper);
+  gl.enable(gl.SCISSOR_TEST);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  views=VP.map(v=>setup(v.id,v));const ts=tileSets();
+  for(const view of views){
+    const v=view.v,g=gather(v.id),b=[v.x*r,(H-v.y-v.h)*r,v.w*r,v.h*r].map(round);
+    gl.viewport(...b);gl.scissor(...b);gl.depthMask(true);gl.clearColor(...Pp,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    // Lines go first and write depth; the see-through surfaces then tint only what lies behind them.
+    drawLines(g.grid,view,.01,false);if(ts)for(const m of KEY)if(g.vis[m])drawLines(ts.line[m],view,.012,true);drawLines(g.line,view,.02,true);drawLines(g.dots,view,.05,true);
+    const up=view.R[2][2]>0,order=up?['p','k','h']:['h','k','p'];
+    for(const m of['k','p']) if(g.fan[m].length){bindTri(fanVao,fanBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(g.fan[m]),gl.DYNAMIC_DRAW);drawSurf(fanVao,g.fan[m].length/6,view,g.col['s'+m],.13,0)}
+    if(v.id==='v'&&S.cone) drawSurf(meshes.cone.vao,meshes.cone.n,view,g.col.grey,.16,1);
+    for(const m of order) if(g.vis[m]){const c=g.col['s'+m],a=v.id==='v'?S.alpha:.16;
+      if(ts&&ts.fill[m].n)drawSurf(ts.fill[m].vao,ts.fill[m].n,view,c,.5,0);
+      if(m==='h'&&v.id==='v'){gl.enable(gl.CULL_FACE);for(const f of[gl.FRONT,gl.BACK]){gl.cullFace(f);drawSurf(meshes.h.vao,meshes.h.n,view,c,a*.8,1)}gl.disable(gl.CULL_FACE)}
+      else drawSurf(meshes[m].vao,meshes[m].n,view,c,a,0)}
+  }
+  overlay(r);
+}
+function overlay(r){
+  const x=$('over').getContext('2d'),C=pal();x.setTransform(r,0,0,r,0,0);x.clearRect(0,0,W,H);
+  x.strokeStyle=C.grey;x.globalAlpha=.5;x.lineWidth=1;x.beginPath();const m=VP[0];if(VP.length>1){if(m.w<W){x.moveTo(m.w+.5,0);x.lineTo(m.w+.5,H);VP.slice(2).forEach(v=>{x.moveTo(v.x,v.y+.5);x.lineTo(W,v.y+.5)})}else{x.moveTo(0,m.h+.5);x.lineTo(W,m.h+.5);VP.slice(2).forEach(v=>{x.moveTo(v.x+.5,v.y);x.lineTo(v.x+.5,H)})}}x.stroke();x.globalAlpha=1;
+  x.font='600 15px "Avenir Next","Segoe UI",Roboto,sans-serif';x.lineJoin='round';
+  const put=(s,p,c,v,dx=9,dy=-8)=>{if(!p||p[0]<v.x+2||p[0]>v.x+v.w-4||p[1]<v.y+2||p[1]>v.y+v.h-2)return;x.strokeStyle=C.paper;x.lineWidth=4;x.strokeText(s,p[0]+dx,p[1]+dy);x.fillStyle=c;x.fillText(s,p[0]+dx,p[1]+dy)};
+  for(const view of views){const v=view.v,vis=v.id==='v'?S.show:{[v.id]:true};x.save();x.beginPath();x.rect(v.x,v.y,v.w,v.h);x.clip();
+    if(v.id==='v'){put('O',view.to([0,0,0]),C.k,v,-20,5);put('S',view.to([0,0,-1]),C.p,v,-19,5)}
+    if(S.names)for(const{o,c}of shapes)if(o.t==='P'&&!o.g)for(const k of KEY)if(vis[k]&&!(k==='h'&&o.x[2]>cosh(S.rmax)))put(nameOf(o.n),view.to(c[k][0][0]),C[k],v);
+    x.restore()}
+}
+
+/* ---------- Picking ---------- */
+const viewAt=(x,y)=>views.find(({v})=>x>=v.x&&x<v.x+v.w&&y>=v.y&&y<v.y+v.h);
+function hit(view,x,y,only,clamp){        // where the pointer meets a surface -> {m, x:X, l}
+  const{o,d}=view.ray(x,y),out=[],ok=view.id==='v'?S.show:{[view.id]:true},T=cosh(S.rmax);
+  for(const m of only?[only]:KEY){ if(!ok[m]&&!only) continue;
+    if(m==='h'){
+      const a=d[2]**2-d[0]**2-d[1]**2,b=o[2]*d[2]-o[0]*d[0]-o[1]*d[1],c=o[2]**2-o[0]**2-o[1]**2-1,D=b*b-a*c; if(D<0) continue;
+      const q=-(b+(b<0?-1:1)*sqrt(D));for(const l of[q/a,c/q]) if(l>1e-6&&Number.isFinite(l)){const X=o.map((v,i)=>v+d[i]*l);if(X[2]>0&&X[2]<=T*1.0001)out.push({m,l,x:lift(X[0],X[1])})}
+    }else{
+      if(abs(d[2])<1e-9) continue;const l=((m==='k'?1:0)-o[2])/d[2];if(l<=1e-6)continue;let X=o[0]+d[0]*l,Y=o[1]+d[1]*l,r=hypot(X,Y),lim=m==='k'?.9995:.985;
+      if(r>1&&!clamp) continue;if(r>lim){X*=lim/r;Y*=lim/r}out.push({m,l,x:(m==='k'?fromK:fromP)(X,Y)})}
+  }
+  return out.sort((a,b)=>a.l-b.l)[0]||null;
+}
+const chosen=view=>view.id==='v'&&S.on!=='any'&&S.show[S.on]?S.on:null;
+function near(view,x,y,pointsOnly){       // nearest object on screen
+  const vis=view.id==='v'?S.show:{[view.id]:true},T=cosh(S.rmax),reach=touch?20:11;let best=null,bd=1e9;
+  for(const{o,c}of shapes){if(o.g||(pointsOnly&&o.t!=='P'))continue;
+    for(const m of KEY)if(vis[m])for(const p of c[m]){
+      if(o.t==='P'){if(m==='h'&&o.x[2]>T)continue;const q=view.to(p[0]);if(!q)continue;const d=hypot(q[0]-x,q[1]-y);if(d<reach&&d-30<bd){bd=d-30;best={id:o.id,m}}continue}
+      let a=view.to(p[0]);for(let i=1;i<p.length;i++){const b=view.to(p[i]);if(a&&b){const ux=b[0]-a[0],uy=b[1]-a[1],L=ux*ux+uy*uy,t=L?max(0,min(1,((x-a[0])*ux+(y-a[1])*uy)/L)):0,d=hypot(a[0]+ux*t-x,a[1]+uy*t-y);if(d<reach*.75&&d<bd){bd=d;best={id:o.id,m}}}a=b}
+    }}
+  return best;
+}
+
+/* ---------- Pointer: a click draws or selects, a drag rotates (3D) or shifts (maps) ---------- */
+const ptr=new Map();let act=null,touch=false;const cv=$('gl');
+const xy=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+cv.addEventListener('pointerdown',e=>{
+  const[x,y]=xy(e);touch=e.pointerType==='touch';ptr.set(e.pointerId,[x,y]);try{cv.setPointerCapture(e.pointerId)}catch{}
+  const view=viewAt(x,y);if(!view)return;
+  if(ptr.size===2){const[a,b]=[...ptr.values()];act={kind:'pinch',id:act?.id??view.id,d:hypot(a[0]-b[0],a[1]-b[1]),m:[(a[0]+b[0])/2,(a[1]+b[1])/2]};return}
+  const n=S.tool==='move'?near(view,x,y,true):null;
+  if(n){const o=get(n.id);act={kind:'point',id:view.id,o,m:n.m,before:snap(),x,y,moved:false};S.sel=o.id;panel();dirty=true;return}
+  act={kind:'view',id:view.id,x,y,sx:x,sy:y,moved:false,pan:e.shiftKey||e.button===2||e.button===1||view.id!=='v',btn:e.button};
+});
+cv.addEventListener('pointermove',e=>{
+  const[x,y]=xy(e);if(ptr.has(e.pointerId))ptr.set(e.pointerId,[x,y]);
+  if(!act){const view=viewAt(x,y);if(view)hoverAt(view,x,y);return}
+  const view=views.find(v=>v.id===act.id);if(!view)return;
+  if(act.kind==='pinch'){if(ptr.size<2)return;const[a,b]=[...ptr.values()],d=hypot(a[0]-b[0],a[1]-b[1]),m=[(a[0]+b[0])/2,(a[1]+b[1])/2];zoom(act.id,act.d/max(d,1));pan(view,m[0]-act.m[0],m[1]-act.m[1]);act.d=d;act.m=m;return}
+  if(act.kind==='point'){if(!act.moved&&hypot(x-act.x,y-act.y)<3)return;act.moved=true;const h=hit(view,x,y,act.m,true);if(h){act.o.x=h.x;dirty=true;info()}return}
+  if(!act.moved&&hypot(x-act.sx,y-act.sy)<(touch?9:4))return;act.moved=true;anim=null;
+  const dx=x-act.x,dy=y-act.y;act.x=x;act.y=y;
+  if(act.pan)pan(view,dx,dy);else rotate(dx,dy);
+});
+function up(e){
+  const had=ptr.delete(e.pointerId),a=act;if(!had||!a)return;
+  if(a.kind==='pinch'){if(!ptr.size)act=null;return}
+  act=null;if(e.type==='pointercancel')return;
+  if(a.kind==='point'){if(a.moved)commit(a.before);return}
+  if(!a.moved&&a.btn===0){const[x,y]=xy(e),view=viewAt(x,y);if(view)click(view,x,y)}
+}
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('pointerleave',()=>{if(!act&&(hover!=null||ghost||spot)){hover=null;ghost=null;spot=null;dirty=true}});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('wheel',e=>{e.preventDefault();const v=viewAt(...xy(e));if(v)zoom(v.id,Math.exp(max(-60,min(60,e.deltaY))*.003))},{passive:false});
+function rotate(dx,dy){const c=cam.v,k=.008;c.q=qnorm(qmul(qmul(qax(1,0,0,dy*k),qax(0,1,0,dx*k)),c.q));
+  if(abs(c.fov-fov0())>.01){const T=cosh(S.rmax);cam.v={...body(c.q)}}   // leaving an eye view: step back outside
+  mark(null);dirty=true}
+function pan(view,dx,dy){const c=cam[view.id],k=2*c.span/min(view.v.w,view.v.h);c.c=c.c.map((v,i)=>v-view.R[0][i]*dx*k+view.R[1][i]*dy*k);dirty=true}
+function zoom(id,f){const c=cam[id];anim=null;c.span=max(.05,min(60,c.span*f));dirty=true}
+function target(view,x,y){                // an existing point, or a new spot on the surface
+  const n=near(view,x,y,true),only=chosen(view);if(n&&(!only||n.m===only||view.id!=='v'))return{id:n.id,x:get(n.id).x};
+  const h=hit(view,x,y,only,false),g=S.til.snap&&tiling();if(!h)return null;
+  if(g){let b=null,bd=touch?20:12;for(const X of g.nodes){if(X[2]>80||(h.m==='h'&&X[2]>cosh(S.rmax)))continue;const q=view.to(place[h.m](X));if(q){const d=hypot(q[0]-x,q[1]-y);if(d<bd){bd=d;b=X}}}if(b)return{x:[...b],m:h.m,snap:true}}
+  return{x:h.x,m:h.m};
+}
+function hoverAt(view,x,y){
+  const draw='PLSC'.includes(S.tool);let h=null,g=null;const was=spot;spot=null;
+  if(draw){const t=target(view,x,y);h=t?.id??null;if(pend&&t)g=t;if(t?.snap)spot=t.x;cv.className=t?'draw':''}
+  else{h=near(view,x,y,false)?.id??null;cv.className=h!=null?'pt':''}
+  if(h!==hover||g||ghost||was||spot){hover=h;ghost=g;dirty=true}
+}
+function click(view,x,y){
+  if(S.tool==='move'){const n=near(view,x,y,false);S.sel=n?n.id:null;dirty=true;panel();save();return}
+  if(S.tool==='erase'){const n=near(view,x,y,false);if(n){const b=snap();remove(n.id);hover=null;commit(b)}return}
+  const t=target(view,x,y);
+  if(!t){say(S.on!=='any'&&view.id==='v'?'That spot is outside the chosen surface.':'Click on one of the coloured surfaces.');return}
+  if(S.tool==='P'){if(t.id!=null){S.sel=t.id;panel();dirty=true;return}const b=snap();S.sel=addPoint(t.x);commit(b);return}
+  if(!pend){pend=t;ghost=null;dirty=true;hint();return}
+  const A=pend.id!=null?get(pend.id).x:pend.x;if(dist(A,t.x)<1e-3)return;
+  const b=snap(),a=pend.id??addPoint(pend.x),c=t.id??addPoint(t.x);S.sel=addCurve(S.tool,a,c);pend=null;ghost=null;commit(b);hint();
+}
+
+/* ---------- Panel ---------- */
+const title=o=>o.t==='P'?`Point ${nameOf(o.n)}`:{L:'Line',S:'Segment',C:'Circle'}[o.t]+(()=>{const A=get(o.a),B=get(o.b),n=[A,B].filter(q=>q&&!q.hid).map(q=>nameOf(q.n));return n.length?(o.t==='C'?` about ${n[0]}`+(n[1]?` through ${n[1]}`:''):(n[1]?` ${n[0]}${n[1]}`:` through ${n[0]}`)):''})();
+const f3=v=>(abs(v)<5e-4?0:v).toFixed(3).replace('-','−'), pair=(a)=>`(${a.map(f3).join(', ')})`;
+function info(){
+  const o=S.sel!=null&&get(S.sel);if(!o){$('info').innerHTML='<p>Click an object to see its measurements and how it projects.</p>';return}
+  const r=[];let note='';const far=t=>t>cosh(S.rmax)?'Beyond the drawn part of the bowl. Increase the bowl size to see it there.':'';
+  if(o.t==='P'){const X=o.x;r.push(['H','Hyperboloid',pair(X)],['K','Klein',pair(onK(X).slice(0,2))],['Q','Poincaré',pair(onP(X).slice(0,2))],['','From the centre',f3(rho(X))]);note=far(X[2])}
+  else{const A=get(o.a).x,B=get(o.b).x,d=dist(A,B),g=lineOf(A,B);
+    if(o.t==='C'){r.push(['','Radius',f3(d)],['','Circumference',f3(2*PI*sinh(d))],['','Area',f3(4*PI*sinh(d/2)**2)]);note='Circle in the Poincaré disk, ellipse in the Klein disk, plane section of the bowl.'}
+    else if(g){if(o.t==='S')r.push(['','Length',f3(d)]);else r.push(['','Between the two points',f3(d)]);r.push(['','Line to centre',f3(rho(g.F))],['','Parallel angle there',(2*atan(Math.exp(-rho(g.F)))*180/PI).toFixed(1)+'°']);
+      note='Straight in the Klein disk, an arc meeting the rim at 90° in the Poincaré disk, and a plane through O cuts it from the bowl.';if(!curves(o).h.length)note+=' '+far(1e9)}}
+  $('info').innerHTML=`<b>${title(o)}</b><dl>${r.map(([c,k,v])=>`<dt class="${c}">${k}</dt><dd>${v}</dd>`).join('')}</dl>${note?`<p>${note}</p>`:''}`;
+}
+function panel(){
+  info();tilePanel();const vis=S.obj.filter(o=>!o.hid);
+  $('list').innerHTML=vis.length?vis.map(o=>`<li class="${o.id===S.sel?'on':''}"><button data-sel="${o.id}">${title(o)}</button><button data-del="${o.id}" aria-label="Delete ${title(o)}">Delete</button></li>`).join(''):'<li class="note">Nothing drawn yet.</li>';
+  $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;$('clear').disabled=!S.obj.length;
+}
+const QUICK=[[7,3],[5,4],[3,7],[4,5],[8,3],[6,4]];
+$('t-quick').innerHTML=QUICK.map(([p,q])=>`<button data-pq="${p},${q}">{${p},${q}}</button>`).join('');
+$('t-p').innerHTML=Array.from({length:10},(_,i)=>`<option>${i+3}</option>`).join('');
+$('t-q').innerHTML=Array.from({length:10},(_,i)=>`<option>${i+3}</option>`).join('');
+function tilePanel(){
+  const t=S.til,pts=S.obj.filter(o=>o.t==='P'&&!o.hid);if(t.at&&!pts.some(o=>o.id===t.at))t.at=0;
+  $('t-at').innerHTML='<option value="0">the middle</option>'+pts.map(o=>`<option value="${o.id}">point ${nameOf(o.n)}</option>`).join('');
+  for(const k of['p','q','fill','mid','at','turn','far'])$('t-'+k).value=t[k];for(const k of['on','dual','snap'])$('t-'+k).checked=t[k];
+  for(const o of $('t-q').options)o.disabled=+o.value<qMin(t.p);
+  all('[data-pq]').forEach(b=>b.setAttribute('aria-pressed',t.on&&b.dataset.pq===t.p+','+t.q));$('t-more').hidden=!t.on;
+  $('t-info').textContent=`Corner angle ${(360/t.q).toFixed(1).replace('.0','')}°, side ${f3(2*acosh(cos(PI/t.p)/sin(PI/t.q)))}, tile area ${f3(PI*(t.p-2-2*t.p/t.q))}.`;
+}
+function setTiling(ch){const t=S.til,on=t.on;Object.assign(t,ch);fixQ();if(t.on!==on){S.grid=!t.on;$('grid').checked=S.grid}spot=null;tilePanel();dirty=true;save()}
+$('t-quick').addEventListener('click',e=>{const d=e.target.dataset.pq;if(d){const[p,q]=d.split(',').map(Number);setTiling({p,q,on:true})}});
+for(const k of['p','q','at'])$('t-'+k).addEventListener('change',e=>setTiling({[k]:+e.target.value,...(k==='at'?{}:{on:true})}));
+for(const k of['fill','mid'])$('t-'+k).addEventListener('change',e=>setTiling({[k]:e.target.value}));
+for(const k of['turn','far'])$('t-'+k).addEventListener('input',e=>setTiling({[k]:+e.target.value}));
+for(const k of['on','dual','snap'])$('t-'+k).addEventListener('change',e=>setTiling({[k]:e.target.checked}));
+let sayT;const HINT={move:'Drag a point to move it. Drag empty space to rotate, scroll to zoom.',P:'Click a surface to place a point.',L:'Click two points. Dragging still rotates.',S:'Click both ends of the segment.',C:'Click the centre, then a point on the circle.',erase:'Click an object to erase it.'};
+function hint(){$('hint').textContent=pend?(S.tool==='C'?'Now click a point on the circle. Esc cancels.':'Now click the second point. Esc cancels.'):HINT[S.tool]}
+function say(s){$('hint').textContent=s;clearTimeout(sayT);sayT=setTimeout(hint,2500)}
+function setTool(t){S.tool=t;pend=null;ghost=null;spot=null;all('[data-tool]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tool===t));cv.className='';hint();dirty=true}
+function setOn(o){S.on=o;if(o!=='any'&&!S.show[o]){S.show[o]=true;$('show-'+o).checked=true}all('[data-on]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.on===o));dirty=true;save()}
+const mark=v=>all('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===v));
+function goView(v){if(S.main!=='v'){S.main='v';layout()}mark(v);fly('v',VIEWS[v]())}
+const cancel=()=>{pend=null;ghost=null;hint();dirty=true};
+function step(from,to){if(!from.length)return;cancel();to.push(snap());S.obj=JSON.parse(from.pop());changed()}
+function sync(){for(const m of KEY)$('show-'+m).checked=S.show[m];for(const k of['grid','names','cone','flat','maps'])$(k).checked=S[k];$('rays').value=S.rays;$('rmax').value=S.rmax;$('alpha').value=S.alpha;setOn(S.on)}
+
+$('tools').addEventListener('click',e=>{const t=e.target.dataset.tool;if(t)setTool(t)});
+$('surf').addEventListener('click',e=>{const t=e.target.dataset.on;if(t)setOn(t)});
+$('views').addEventListener('click',e=>{const t=e.target.dataset.view;if(t)goView(t)});
+$('examples').addEventListener('click',e=>{const t=e.target.dataset.ex;if(!t)return;cancel();const b=snap();S.obj=[];EX[t]();commit(b)});
+$('list').addEventListener('click',e=>{const d=e.target.dataset;if(d.sel){S.sel=+d.sel;panel();dirty=true;save()}else if(d.del){cancel();const b=snap();remove(+d.del);commit(b)}});
+stage.addEventListener('click',e=>{const c=e.target.dataset?.cap;if(c){S.main=c;layout()}});
+for(const m of KEY)$('show-'+m).addEventListener('change',e=>{S.show[m]=e.target.checked;if(!S.show[m]&&S.on===m)setOn('any');dirty=true;save()});
+for(const k of['grid','names','cone','flat','maps'])$(k).addEventListener('change',e=>{S[k]=e.target.checked;if(k==='maps'){if(!S.maps)S.main='v';layout()}if(k==='flat')cam.v.fov=fov0();dirty=true;save()});
+$('rays').addEventListener('change',e=>{S.rays=e.target.value;dirty=true;save()});
+$('rmax').addEventListener('input',e=>{const old=S.rmax;S.rmax=+e.target.value;const k=sinh(S.rmax)/sinh(old);cam.h.span*=k;cam.h.c=[cam.h.c[0]*k,cam.h.c[1]*k,0];if(abs(cam.v.fov-fov0())<.01)cam.v={...body(cam.v.q)};dirty=true;info();save()});
+$('alpha').addEventListener('input',e=>{S.alpha=+e.target.value;dirty=true;save()});
+$('undo').addEventListener('click',()=>step(undo,redo));$('redo').addEventListener('click',()=>step(redo,undo));
+$('clear').addEventListener('click',()=>{cancel();const b=snap();S.obj=[];commit(b)});
+$('zin').addEventListener('click',()=>zoom(S.main,.8));$('zout').addEventListener('click',()=>zoom(S.main,1.25));
+$('fit').addEventListener('click',()=>{for(const m of KEY)cam[m]=flatCam(m);if(S.main==='v')goView('iso');else{S.main='v';layout();goView('iso')}});
+addEventListener('keydown',e=>{
+  if(/INPUT|SELECT/.test(e.target.tagName)&&e.target.type!=='checkbox')return;const k=e.key.toLowerCase();
+  if(e.ctrlKey||e.metaKey){if(k==='z'){e.preventDefault();e.shiftKey?step(redo,undo):step(undo,redo)}else if(k==='y'){e.preventDefault();step(redo,undo)}return}
+  if(e.altKey)return;
+  const t={v:'move',p:'P',l:'L',s:'S',c:'C',e:'erase'}[k];if(t)setTool(t);
+  else if(k==='escape')cancel();
+  else if((k==='delete'||k==='backspace')&&S.sel!=null){const b=snap();remove(S.sel);commit(b)}
+});
+
+/* ---------- Start ---------- */
+const themeWatch=new MutationObserver(()=>{dirty=true});themeWatch.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+darkQ.addEventListener('change',()=>{dirty=true});
+function start(d){
+  let old=null;try{old=JSON.parse(localStorage.getItem('hyperbolic-viewer'))}catch{}
+  if(!restore(d)&&!restore(old)) EX.mixed();
+  layout();sync();setTool('move');panel();for(const m of KEY)cam[m]=flatCam(m);cam.v=VIEWS.iso();mark('iso');
+  const ro=new ResizeObserver(()=>{layout();if(cam.v&&!act&&document.querySelector('[data-view=iso][aria-pressed=true]'))cam.v=VIEWS.iso()});ro.observe(stage);
+  if(!gl)return;initGL();
+  cv.addEventListener('webglcontextlost',e=>e.preventDefault());cv.addEventListener('webglcontextrestored',()=>{meshes={};meshR=0;initGL();dirty=true});
+  const tick=now=>{stepAnim(now);if(dirty&&W&&H){dirty=false;render()}requestAnimationFrame(tick)};requestAnimationFrame(tick);
+}
+const hot=window.claude?.hot;hot?.snapshot?.(persist);
+if(hot?.ready)hot.ready(start);else start(hot?.data);
+}
+</script>
+</body>
+</html>
